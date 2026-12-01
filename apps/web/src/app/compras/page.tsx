@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CloudDownload, Plus, Receipt, Truck, Wallet } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { AssignDialog, InvoiceDetail, SiiImportDialog } from '@/components/purchases';
+import { SupplierName } from '@/components/supplier-name';
 import { useSession } from '@/components/session';
 import { BigNumber, Button, Card, clp, Empty, ErrorBox, Loading, Page, Pill, shortDate, Tabs, td, th } from '@/components/ui';
 import { api, type PurchaseInvoice } from '@/lib/api';
@@ -27,9 +28,14 @@ export default function PurchasesPage() {
   const all = invoices.data ?? [];
   const rows = useMemo(() => (tab === 'pagar' ? all.filter((i) => i.balance > 0) : all), [all, tab]);
   const bySupplier = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const i of all) if (i.balance > 0) m.set(i.supplier, (m.get(i.supplier) ?? 0) + i.balance);
-    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    const m = new Map<string, { name: string; rut: string | null; balance: number }>();
+    for (const i of all)
+      if (i.balance > 0) {
+        const e = m.get(i.supplierId) ?? { name: i.supplier, rut: i.supplierRut, balance: 0 };
+        e.balance += i.balance;
+        m.set(i.supplierId, e);
+      }
+    return [...m.entries()].sort((a, b) => b[1].balance - a[1].balance);
   }, [all]);
 
   return (
@@ -73,7 +79,13 @@ export default function PurchasesPage() {
       ) : (
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-3">
-            <BigNumber label="Le debes a proveedores" value={clp(all.reduce((n, i) => n + Math.max(0, i.balance), 0))} sub={`${all.filter((i) => i.balance > 0).length} facturas por pagar`} icon={<Wallet className="size-4" />} tone="ambar" />
+            <BigNumber
+              label="Le debes a proveedores"
+              value={clp(all.reduce((n, i) => n + Math.max(0, i.balance), 0))}
+              sub={`${all.filter((i) => i.balance > 0).length} facturas por pagar`}
+              icon={<Wallet className="size-4" />}
+              tone="ambar"
+            />
             <BigNumber label="Ya pagaste" value={clp(all.reduce((n, i) => n + i.paid, 0))} icon={<Receipt className="size-4" />} tone="verde" />
             <Card className="p-5">
               <p className="flex items-center gap-2 text-sm font-medium text-muted">
@@ -84,10 +96,12 @@ export default function PurchasesPage() {
               </p>
               <ul className="mt-3 space-y-1 text-sm">
                 {bySupplier.length === 0 && <li className="text-muted">A nadie. ¡Al día!</li>}
-                {bySupplier.slice(0, 4).map(([s, v]) => (
-                  <li key={s} className="flex justify-between gap-2">
-                    <span className="truncate">{s}</span>
-                    <span className="num font-medium">{clp(v)}</span>
+                {bySupplier.slice(0, 4).map(([id, v]) => (
+                  <li key={id} className="flex justify-between gap-2">
+                    <span className="truncate">
+                      <SupplierName name={v.name} rut={v.rut} className="" />
+                    </span>
+                    <span className="num font-medium">{clp(v.balance)}</span>
                   </li>
                 ))}
               </ul>
@@ -128,7 +142,9 @@ export default function PurchasesPage() {
                       <tr key={i.id} onClick={() => setOpen(i)} className="cursor-pointer hover:bg-stone-50">
                         <td className={cn(td, 'text-muted')}>{shortDate(i.issueDate)}</td>
                         <td className={td}>
-                          <p className="font-medium">{i.supplier}</p>
+                          <p>
+                            <SupplierName name={i.supplier} rut={i.supplierRut} />
+                          </p>
                           <p className="text-xs text-muted">
                             N° {i.documentNumber}
                             {isFactory ? '' : ` · ${i.orders} ventas`}

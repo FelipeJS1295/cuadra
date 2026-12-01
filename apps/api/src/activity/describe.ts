@@ -74,6 +74,7 @@ const ACTIONS: Record<string, (p: P) => string> = {
 
   'POST /api/purchases/documents': () => 'Subió documentos de compra',
   'PATCH /api/purchases/invoices/:id': () => 'Editó una factura de compra',
+  'PUT /api/purchases/suppliers/name': () => 'Puso nombre a un proveedor',
   'POST /api/purchases/invoices/:id/payments': () => 'Anotó un pago a proveedor',
   'DELETE /api/purchases/payments/:id': () => 'Borró un pago a proveedor',
   'DELETE /api/purchases/lines/:id': () => 'Quitó una línea de compra',

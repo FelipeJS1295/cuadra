@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SupplierName, hasNoName } from './supplier-name';
 import { CheckCircle2, FileText, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api, type PurchaseInvoice } from '@/lib/api';
@@ -33,7 +34,12 @@ export function InvoiceDetail({ invoice, onClose, onAssign }: { invoice: Purchas
   });
   const x = d.data;
   return (
-    <Modal wide title={`Factura N° ${invoice.documentNumber}`} intro={`${invoice.supplier} · ${dmy(invoice.issueDate)}`} onClose={onClose}>
+    <Modal
+      wide
+      title={`Factura N° ${invoice.documentNumber}`}
+      intro={`${hasNoName(invoice.supplier, invoice.supplierRut) ? `Proveedor sin nombre (RUT ${invoice.supplierRut})` : invoice.supplier} · ${dmy(invoice.issueDate)}`}
+      onClose={onClose}
+    >
       {!x ? (
         <Loading />
       ) : (
@@ -337,7 +343,9 @@ export function SiiImportDialog({ onClose }: { onClose: () => void }) {
           {docs.map((d) => (
             <li key={d.key} className="flex items-center justify-between gap-3 px-3 py-2">
               <div className="min-w-0">
-                <p className="truncate font-medium">{d.supplierName}</p>
+                <p className="truncate">
+                  <SupplierName name={d.erpSupplier ?? d.supplierName} rut={d.supplierRut} />
+                </p>
                 <p className="text-xs text-muted">
                   {d.typeLabel} N° {d.folio} · {dmy(d.issueDate)}
                   {d.retailer && ` · factura de ${d.retailer.name} (comisiones)`}

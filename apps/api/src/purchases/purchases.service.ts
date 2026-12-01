@@ -9,6 +9,7 @@ import {
   retailers,
   suppliers,
 } from '../database/schema/index.js';
+import { siiRut } from '../sii/rut.js';
 
 /** Notas de crédito (restan) */
 const isCreditNoteType = (type: number) => type === 60 || type === 61;
@@ -105,6 +106,37 @@ export class PurchasesService {
       .select({ id: suppliers.id, name: suppliers.name })
       .from(suppliers)
       .orderBy(asc(suppliers.name));
+  }
+
+  /**
+   * Pone el nombre a un proveedor que el SII trajo solo con su RUT. Queda en el proveedor (por su RUT):
+   * vale para todas sus facturas y para las que lleguen después del SII.
+   */
+  async nameSupplier(rutInput: string, nameInput: string) {
+    const rut = siiRut(rutInput);
+    if (!rut) throw new BadRequestException('RUT inválido');
+    const name = nameInput.replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!name) throw new BadRequestException('Escribe el nombre del proveedor');
+    const [mine] = await this.db.select({ id: suppliers.id }).from(suppliers).where(eq(suppliers.taxId, rut));
+    const [same] = await this.db
+      .select({ id: suppliers.id, taxId: suppliers.taxId })
+      .from(suppliers)
+      .where(sql`lower(${suppliers.name}) = lower(${name})`);
+    if (same && same.id !== mine?.id) {
+      // Un proveedor ingresado a mano con ese nombre y sin RUT: es el mismo, se le anota el RUT
+      if (!mine && !same.taxId) {
+        await this.db.update(suppliers).set({ taxId: rut }).where(eq(suppliers.id, same.id));
+        return { id: same.id, name, rut };
+      }
+      throw new BadRequestException(`Ya hay otro proveedor llamado "${name}"${same.taxId ? ` (RUT ${same.taxId})` : ''}. Usa un nombre distinto.`);
+    }
+    if (mine) {
+      await this.db.update(suppliers).set({ name }).where(eq(suppliers.id, mine.id));
+      return { id: mine.id, name, rut };
+    }
+    // Aún no tiene facturas guardadas (ej. al traerlas del SII): queda listo para cuando se importen
+    const [created] = await this.db.insert(suppliers).values({ name, taxId: rut }).returning({ id: suppliers.id });
+    return { id: created.id, name, rut };
   }
 
   /**

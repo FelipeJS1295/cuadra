@@ -1860,6 +1860,9 @@ export const api = {
 
   /** Documentos de compra (facturas del proveedor) */
   suppliers: () => request<Supplier[]>('/purchases/suppliers'),
+  /** Nombre de un proveedor que el SII trajo solo con su RUT */
+  nameSupplier: (rut: string, name: string) =>
+    request<{ id: string; name: string; rut: string }>('/purchases/suppliers/name', { method: 'PUT', body: JSON.stringify({ rut, name }) }),
   createPurchaseDocument: (data: NewPurchaseDocument) =>
     request<{ documentId: string; supplier: string; documentNumber: string; lines: number }>('/purchases/documents', {
       method: 'POST',

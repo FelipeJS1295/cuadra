@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { CurrentUser, type SessionUser } from '../auth/decorators.js';
 import { validate } from '../products/catalog.validation.js';
@@ -79,6 +79,19 @@ export class PurchasesController {
   @Get('suppliers')
   suppliers() {
     return this.purchases.listSuppliers();
+  }
+
+  /** Nombre de un proveedor que el SII trajo solo con su RUT (ADMIN y OPERADOR, por la regla general) */
+  @Put('suppliers/name')
+  nameSupplier(@Body() body: unknown) {
+    const { rut, name } = validate(
+      z.object({
+        rut: z.string().min(3, 'Falta el RUT').max(14),
+        name: z.string().trim().min(1, 'Escribe el nombre del proveedor').max(200, 'Máximo 200 caracteres'),
+      }),
+      body,
+    );
+    return this.purchases.nameSupplier(rut, name);
   }
 
   @Post('documents')
