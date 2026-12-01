@@ -34,6 +34,12 @@ const receiptSchema = z.object({
  *   DELETE /api/sales/receipts/:id
  * Las rutas que modifican quedan para ADMIN y OPERADOR (regla general del AuthGuard).
  */
+/** Órdenes elegidas en Ventas */
+const ordersSchema = z
+  .array(z.object({ retailerCode: z.string().min(1).max(40), orderNumber: z.string().min(1).max(80) }), { error: 'Faltan las órdenes' })
+  .min(1, 'Elige al menos una venta')
+  .max(500, 'Máximo 500 ventas a la vez');
+
 @Controller('sales')
 export class SalesController {
   constructor(private readonly sales: SalesService) {}
@@ -106,6 +112,23 @@ export class SalesController {
   @Delete('receipts/:id')
   deleteReceipt(@Param('id', ParseUUIDPipe) id: string) {
     return this.sales.deleteReceipt(id);
+  }
+
+  /** Productos (con cantidad y fecha de despacho) de las órdenes elegidas, para el pedido por WhatsApp */
+  @Post('supplier-lines')
+  supplierLines(@Body() body: unknown) {
+    const { orders } = validate(z.object({ orders: ordersSchema }), body);
+    return this.sales.supplierLines(orders);
+  }
+
+  /** Marca órdenes como enviadas a un proveedor por WhatsApp */
+  @Post('sent-whatsapp')
+  markSentWhatsapp(@Body() body: unknown) {
+    const { orders, supplier } = validate(
+      z.object({ orders: ordersSchema, supplier: z.string().trim().min(1, 'Escribe el nombre del proveedor').max(180) }),
+      body,
+    );
+    return this.sales.markSentWhatsapp(orders, supplier);
   }
 
   /** Cambia el estado de órdenes cargadas por archivo (Hites, etc.). ADMIN y OPERADOR, por la regla general */

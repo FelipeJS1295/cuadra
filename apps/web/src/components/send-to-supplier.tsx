@@ -1,15 +1,17 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Info, PackageCheck, Store } from 'lucide-react';
+import { CheckCircle2, Info, MessageCircle, PackageCheck, Store } from 'lucide-react';
 import { useState } from 'react';
 import { api, type SaleRow } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { Button, Empty, ErrorBox, Loading, Modal } from './ui';
+import { WhatsappOrder } from './whatsapp-order';
 
 /**
  * Envía las ventas elegidas al proveedor (si tiene cuenta en Cuadra). Viajan retail, orden de
  * compra, fecha de despacho, courier, SKU, producto y cantidad; no van montos ni datos del cliente.
+ * Si el proveedor no usa Cuadra, se le arma el pedido para mandarlo por WhatsApp.
  */
 export function SendToSupplier({ sales, onClose }: { sales: SaleRow[]; onClose: () => void }) {
   const qc = useQueryClient();
@@ -21,6 +23,9 @@ export function SendToSupplier({ sales, onClose }: { sales: SaleRow[]; onClose: 
   const others = (suppliers.data ?? []).filter((s) => !s.onPlatform);
   const chosen = onPlatform.find((s) => s.id === supplierId) ?? (onPlatform.length === 1 ? onPlatform[0] : null);
   const already = ready.filter((s) => s.sentToSupplier).length;
+  // Proveedor de Cuadra o por WhatsApp (si no hay ninguno en Cuadra, parte en WhatsApp)
+  const [picked, setMode] = useState<'cuadra' | 'whatsapp' | null>(null);
+  const mode = picked ?? (suppliers.data && !onPlatform.length ? 'whatsapp' : 'cuadra');
 
   const send = useMutation({
     mutationFn: () => api.b2bSend(chosen!.id, ready.map((s) => ({ retailerCode: s.retailerCode, orderNumber: s.orderNumber! }))),
@@ -50,6 +55,40 @@ export function SendToSupplier({ sales, onClose }: { sales: SaleRow[]; onClose: 
       </Modal>
     );
 
+  const toggle = (
+    <div className="grid grid-cols-2 gap-1 rounded-xl bg-paper p-1 text-sm" role="tablist" aria-label="Cómo enviar">
+      {(
+        [
+          ['cuadra', 'Proveedor de Cuadra', PackageCheck],
+          ['whatsapp', 'Proveedor por WhatsApp', MessageCircle],
+        ] as const
+      ).map(([id, label, Icon]) => (
+        <button
+          key={id}
+          role="tab"
+          aria-selected={mode === id}
+          onClick={() => setMode(id)}
+          className={cn('inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 font-medium', mode === id ? 'bg-white shadow-sm' : 'text-muted hover:text-ink')}
+        >
+          <Icon className="size-4" /> {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (mode === 'whatsapp')
+    return (
+      <Modal
+        wide
+        title="Enviar ventas al proveedor"
+        intro={`${ready.length} ${ready.length === 1 ? 'venta' : 'ventas'}${skipped ? ` · ${skipped} cancelada${skipped === 1 ? '' : 's'} no se envía${skipped === 1 ? '' : 'n'}` : ''}`}
+        onClose={onClose}
+      >
+        {toggle}
+        <WhatsappOrder sales={ready} suppliers={others} onDone={onClose} />
+      </Modal>
+    );
+
   return (
     <Modal
       title="Enviar ventas al proveedor"
@@ -67,6 +106,7 @@ export function SendToSupplier({ sales, onClose }: { sales: SaleRow[]; onClose: 
         </>
       }
     >
+      {toggle}
       {suppliers.isLoading ? (
         <Loading />
       ) : !onPlatform.length ? (

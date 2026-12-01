@@ -13,7 +13,9 @@ const r = (code?: string) => (code ? (RETAILERS[code.toUpperCase()] ?? code) : '
 export const IGNORED = new Set([
   'POST /api/activity/page',
   'POST /api/returns/lookup-text',
+  'POST /api/sales/supplier-lines',
   'POST /api/sii/mipyme/facturas/lote/preview',
+  'POST /api/sii/mipyme/facturas/lote/nubox/preview',
   'POST /api/b2b/notifications/read',
   'POST /api/b2b/refresh',
   'POST /api/auth/login',
@@ -53,6 +55,7 @@ const ACTIONS: Record<string, (p: P) => string> = {
   'DELETE /api/sales/receipts/:id': () => 'Borró una boleta anotada',
   'POST /api/sales/delete': () => 'Eliminó ventas',
   'POST /api/sales/status': () => 'Cambió el estado de ventas',
+  'POST /api/sales/sent-whatsapp': () => 'Envió ventas a un proveedor por WhatsApp',
   'DELETE /api/sales/deleted/:id': () => 'Permitió que vuelva una venta eliminada',
 
   'POST /api/sii/boletas': () => 'Emitió una boleta',

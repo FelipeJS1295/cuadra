@@ -639,11 +639,48 @@ export class SalesService {
   }
 
   /**
-   * Elimina órdenes de Ventas (solo el dueño de la empresa): sus líneas, la orden traída por API,
-   * su liquidación y la boleta aún no emitida. Queda registrada en "ventas eliminadas" para no
-   * volver a traerla. No se elimina si tiene una boleta emitida en el SII o una nota de crédito
-   * (son documentos tributarios: primero hay que anularlos).
+   * Productos de las órdenes elegidas, con su cantidad y fecha límite de despacho: para armar el
+   * pedido por WhatsApp a un proveedor que no usa Cuadra. Sin las líneas canceladas.
    */
+  async supplierLines(orders: { retailerCode: string; orderNumber: string }[]) {
+    const out: { retailerCode: string; orderNumber: string; deadline: string | null; product: string; quantity: number }[] = [];
+    for (const { retailerCode, orderNumber } of orders) {
+      const { rows } = await this.db.execute<{ deadline: string | null; product: string | null; sku: string | null; quantity: number }>(sql`
+        select s.dispatch_deadline::text as deadline, coalesce(sn.name, s.product_name) as product, s.seller_sku as sku, s.quantity
+        from sales_records s
+        join retailers r on r.id = s.retailer_id
+        left join retail_sku_names sn on sn.provider = r.code and sn.seller_sku = upper(s.seller_sku)
+        where r.code = ${retailerCode} and s.order_number = ${orderNumber} and coalesce(s.status, '') !~* ${CANCELLED_PATTERN}
+      `);
+      for (const r of rows)
+        out.push({
+          retailerCode,
+          orderNumber,
+          deadline: r.deadline?.slice(0, 10) ?? null,
+          product: (r.product ?? r.sku ?? 'Producto').trim(),
+          quantity: Number(r.quantity) || 1,
+        });
+    }
+    return out;
+  }
+
+  /** Marca órdenes como enviadas a un proveedor por WhatsApp (sale "Enviada a …" en Ventas) */
+  async markSentWhatsapp(orders: { retailerCode: string; orderNumber: string }[], supplier: string) {
+    const name = `${supplier.replace(/\s+/g, ' ').trim().slice(0, 180)} (WhatsApp)`;
+    let marked = 0;
+    for (const { retailerCode, orderNumber } of orders) {
+      const [r] = await this.db.select({ id: retailers.id }).from(retailers).where(eq(retailers.code, retailerCode));
+      if (!r) continue;
+      const res = await this.db
+        .update(salesRecords)
+        .set({ sentToSupplier: name, sentToSupplierAt: new Date() })
+        .where(and(eq(salesRecords.retailerId, r.id), eq(salesRecords.orderNumber, orderNumber), sql`coalesce(${salesRecords.status}, '') !~* ${CANCELLED_PATTERN}`))
+        .returning({ id: salesRecords.id });
+      if (res.length) marked++;
+    }
+    return { marked, supplier: name };
+  }
+
   /**
    * Cambia a mano el estado de órdenes que NO vienen por API (Hites y canales que se cargan por archivo):
    * el archivo no actualiza órdenes ya cargadas, así que el estado se lleva desde Cuadra.
@@ -703,6 +740,12 @@ export class SalesService {
     return { updated: updated.length, state, label, skipped };
   }
 
+  /**
+   * Elimina órdenes de Ventas (solo el dueño de la empresa): sus líneas, la orden traída por API,
+   * su liquidación y la boleta aún no emitida. Queda registrada en "ventas eliminadas" para no
+   * volver a traerla. No se elimina si tiene una boleta emitida en el SII o una nota de crédito
+   * (son documentos tributarios: primero hay que anularlos).
+   */
   async deleteOrders(orders: { retailerCode: string; orderNumber: string }[], user: { id: string | null; name: string | null }) {
     const deleted: string[] = [];
     const skipped: { order: string; reason: string }[] = [];

@@ -1748,6 +1748,14 @@ export const api = {
   b2bClients: () => request<{ code: string; name: string; lines: number }[]>('/b2b/clients'),
   b2bRefresh: () =>
     request<{ clients: { client: string; lines: number; updated: number; cancelled: number; missing: number }[] }>('/b2b/refresh', { method: 'POST' }),
+  /** Productos con cantidad y fecha de despacho de las ventas elegidas (pedido por WhatsApp) */
+  supplierLines: (orders: { retailerCode: string; orderNumber: string }[]) =>
+    request<{ retailerCode: string; orderNumber: string; deadline: string | null; product: string; quantity: number }[]>('/sales/supplier-lines', {
+      method: 'POST',
+      body: JSON.stringify({ orders }),
+    }),
+  markSentWhatsapp: (orders: { retailerCode: string; orderNumber: string }[], supplier: string) =>
+    request<{ marked: number; supplier: string }>('/sales/sent-whatsapp', { method: 'POST', body: JSON.stringify({ orders, supplier }) }),
   b2bSend: (supplierId: string, orders: { retailerCode: string; orderNumber: string }[]) =>
     request<B2bSendResult>('/b2b/send', { method: 'POST', body: JSON.stringify({ supplierId, orders }) }),
   clientProducts: () => request<ClientProduct[]>('/b2b/client-products'),
