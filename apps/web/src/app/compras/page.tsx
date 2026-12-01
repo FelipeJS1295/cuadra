@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { CloudDownload, Plus, Receipt, Truck, Wallet } from 'lucide-react';
+import { ArrowLeft, ChevronRight, CloudDownload, Plus, Receipt, Truck, Wallet } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { AssignDialog, InvoiceDetail, SiiImportDialog } from '@/components/purchases';
 import { SupplierName } from '@/components/supplier-name';
@@ -21,12 +21,37 @@ export default function PurchasesPage() {
   const { canEdit, isFactory } = useSession();
   const invoices = useQuery({ queryKey: ['invoices'], queryFn: api.listInvoices });
   const sii = useQuery({ queryKey: ['sii-status'], queryFn: api.siiStatus, staleTime: 300_000 });
-  const [tab, setTab] = useState<'pagar' | 'todas'>('pagar');
+  const [tab, setTab] = useState<'pagar' | 'todas' | 'proveedores'>('pagar');
+  /** Proveedor elegido en "Por proveedor": se ven todas sus facturas */
+  const [supplierId, setSupplierId] = useState<string | null>(null);
   const [open, setOpen] = useState<PurchaseInvoice | null>(null);
   const [assign, setAssign] = useState<{ invoice: PurchaseInvoice | null } | null>(null);
   const [siiOpen, setSiiOpen] = useState(false);
   const all = invoices.data ?? [];
-  const rows = useMemo(() => (tab === 'pagar' ? all.filter((i) => i.balance > 0) : all), [all, tab]);
+  const rows = useMemo(
+    () => (tab === 'pagar' ? all.filter((i) => i.balance > 0) : tab === 'proveedores' ? all.filter((i) => i.supplierId === supplierId) : all),
+    [all, tab, supplierId],
+  );
+  // Resumen por proveedor: facturas, total, pagado y deuda (más deuda primero)
+  const suppliers = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; rut: string | null; invoices: number; unpaid: number; total: number; paid: number; balance: number; last: string }>();
+    for (const i of all) {
+      const e = m.get(i.supplierId) ?? { id: i.supplierId, name: i.supplier, rut: i.supplierRut, invoices: 0, unpaid: 0, total: 0, paid: 0, balance: 0, last: '' };
+      e.invoices++;
+      if (i.balance > 0) e.unpaid++;
+      e.total += i.total;
+      e.paid += i.paid;
+      e.balance += i.balance;
+      if (i.issueDate > e.last) e.last = i.issueDate;
+      m.set(i.supplierId, e);
+    }
+    return [...m.values()].sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name, 'es'));
+  }, [all]);
+  const chosen = supplierId ? suppliers.find((x) => x.id === supplierId) ?? null : null;
+  const openSupplier = (id: string) => {
+    setTab('proveedores');
+    setSupplierId(id);
+  };
   const bySupplier = useMemo(() => {
     const m = new Map<string, { name: string; rut: string | null; balance: number }>();
     for (const i of all)
@@ -97,11 +122,13 @@ export default function PurchasesPage() {
               <ul className="mt-3 space-y-1 text-sm">
                 {bySupplier.length === 0 && <li className="text-muted">A nadie. ¡Al día!</li>}
                 {bySupplier.slice(0, 4).map(([id, v]) => (
-                  <li key={id} className="flex justify-between gap-2">
-                    <span className="truncate">
-                      <SupplierName name={v.name} rut={v.rut} className="" />
-                    </span>
-                    <span className="num font-medium">{clp(v.balance)}</span>
+                  <li key={id}>
+                    <button type="button" onClick={() => openSupplier(id)} className="flex w-full justify-between gap-2 rounded-md text-left hover:text-brand-700">
+                      <span className="truncate">
+                        <SupplierName name={v.name} rut={v.rut} className="" />
+                      </span>
+                      <span className="num font-medium">{clp(v.balance)}</span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -110,15 +137,105 @@ export default function PurchasesPage() {
           <div className="mb-4">
             <Tabs
               value={tab}
-              onChange={setTab}
+              onChange={(t) => {
+                setTab(t);
+                setSupplierId(null);
+              }}
               items={[
                 { id: 'pagar', label: 'Por pagar', count: all.filter((i) => i.balance > 0).length },
                 { id: 'todas', label: 'Todas', count: all.length },
+                { id: 'proveedores', label: 'Por proveedor', count: suppliers.length },
               ]}
             />
           </div>
+          {tab === 'proveedores' && chosen && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <Button variant="secondary" size="sm" onClick={() => setSupplierId(null)}>
+                  <ArrowLeft className="size-4" /> Todos los proveedores
+                </Button>
+                <div>
+                  <p className="text-base">
+                    <SupplierName name={chosen.name} rut={chosen.rut} className="font-semibold" />
+                  </p>
+                  <p className="text-xs text-muted">
+                    {chosen.rut ? `RUT ${chosen.rut} · ` : ''}
+                    {chosen.invoices} {chosen.invoices === 1 ? 'factura' : 'facturas'}
+                    {chosen.unpaid ? ` · ${chosen.unpaid} por pagar` : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="flex gap-6 text-right text-sm">
+                <div>
+                  <p className="text-xs text-muted">Facturado</p>
+                  <p className="num font-medium">{clp(chosen.total)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted">Pagado</p>
+                  <p className="num font-medium">{clp(chosen.paid)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted">Le debes</p>
+                  <p className={cn('num text-lg font-semibold', chosen.balance > 0 ? 'text-berry-700' : 'text-money-700')}>{clp(chosen.balance)}</p>
+                </div>
+              </div>
+            </div>
+          )}
           <Card>
-            {rows.length === 0 ? (
+            {tab === 'proveedores' && !chosen ? (
+              suppliers.length === 0 ? (
+                <Empty icon={<Truck className="size-6" />} title="Aún no hay proveedores" text="Aparecen aquí al agregar o traer del SII sus facturas." />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-line">
+                      <tr>
+                        <th className={th}>Proveedor</th>
+                        <th className={cn(th, 'text-right')}>Facturas</th>
+                        <th className={cn(th, 'text-right')}>Facturado</th>
+                        <th className={cn(th, 'text-right')}>Pagado</th>
+                        <th className={cn(th, 'text-right')}>Total deuda</th>
+                        <th className={th} />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {suppliers.map((x) => (
+                        <tr key={x.id} onClick={() => setSupplierId(x.id)} className="cursor-pointer hover:bg-stone-50">
+                          <td className={td}>
+                            <p>
+                              <SupplierName name={x.name} rut={x.rut} />
+                            </p>
+                            <p className="text-xs text-muted">
+                              {x.rut ? `RUT ${x.rut} · ` : ''}última {shortDate(x.last)}
+                            </p>
+                          </td>
+                          <td className={cn(td, 'num text-right')}>
+                            {x.invoices}
+                            {x.unpaid ? <span className="block text-xs text-berry-700">{x.unpaid} por pagar</span> : null}
+                          </td>
+                          <td className={cn(td, 'num text-right')}>{clp(x.total)}</td>
+                          <td className={cn(td, 'num text-right text-muted')}>{clp(x.paid)}</td>
+                          <td className={cn(td, 'num text-right font-semibold', x.balance > 0 ? 'text-berry-700' : 'text-money-700')}>{clp(x.balance)}</td>
+                          <td className={cn(td, 'w-8 text-muted')}>
+                            <ChevronRight className="size-4" />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="border-t border-line">
+                      <tr>
+                        <td className={cn(td, 'font-medium')}>Total</td>
+                        <td className={cn(td, 'num text-right')}>{suppliers.reduce((n, x) => n + x.invoices, 0)}</td>
+                        <td className={cn(td, 'num text-right')}>{clp(suppliers.reduce((n, x) => n + x.total, 0))}</td>
+                        <td className={cn(td, 'num text-right text-muted')}>{clp(suppliers.reduce((n, x) => n + x.paid, 0))}</td>
+                        <td className={cn(td, 'num text-right font-semibold')}>{clp(suppliers.reduce((n, x) => n + x.balance, 0))}</td>
+                        <td className={td} />
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )
+            ) : rows.length === 0 ? (
               <Empty
                 icon={<Receipt className="size-6" />}
                 title={all.length ? 'No debes ninguna factura' : 'Aún no hay facturas'}
