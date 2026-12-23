@@ -41,6 +41,8 @@ services:
       SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL}
       SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD}
       TZ: America/Santiago
+      # Salir a internet por IPv6 cuando el sitio la tenga (el SII bloquea la IPv4 del VPS)
+      PREFER_IPV6: "true"
     ports:
       - "127.0.0.1:${API_HOST_PORT:-4290}:4200"
 
@@ -58,6 +60,14 @@ services:
       TZ: America/Santiago
     ports:
       - "127.0.0.1:${WEB_HOST_PORT:-3290}:3200"
+
+# Red con IPv6 (además de IPv4), para que la API pueda salir por la IPv6 del VPS
+networks:
+  default:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: fd12:3456:789a:1::/64
 
 volumes:
   cuadra_pgdata:

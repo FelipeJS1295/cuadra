@@ -1,7 +1,12 @@
 import 'reflect-metadata';
+import { setDefaultResultOrder } from 'node:dns';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
+
+// En el VPS se sale a internet preferentemente por IPv6: el SII (entrada a Boleta electrónica)
+// bloquea la IPv4 del servidor. Si un sitio no tiene IPv6, se usa IPv4 como siempre.
+if (process.env.PREFER_IPV6 === 'true') setDefaultResultOrder('ipv6first');
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
